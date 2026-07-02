@@ -1,7 +1,7 @@
 # Glimpse
 
 A minimal, dependency-free native macOS app for viewing `.md` files.
-Built entirely on Apple's own frameworks (AppKit + WebKit) — everything
+Built entirely on Apple's own frameworks (AppKit + WebKit) - everything
 lives in a single `main.swift`, no packages, no downloads, no network access.
 
 ## Why

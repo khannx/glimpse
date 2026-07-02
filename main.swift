@@ -23,6 +23,7 @@ enum MarkdownRenderer {
         var listStack: [Character] = []
         var inBlockquote = false
         var paragraphBuffer: [String] = []
+        var tableBuffer: [String] = []
 
         func flushParagraph() {
             if !paragraphBuffer.isEmpty {
@@ -30,6 +31,45 @@ enum MarkdownRenderer {
                 html += "<p>\(inlineFormat(text))</p>\n"
                 paragraphBuffer.removeAll()
             }
+        }
+
+        func parseCells(_ line: String) -> [String] {
+            var s = line.trimmingCharacters(in: .whitespaces)
+            if s.hasPrefix("|") { s = String(s.dropFirst()) }
+            if s.hasSuffix("|") { s = String(s.dropLast()) }
+            return s.components(separatedBy: "|")
+        }
+
+        func flushTable() {
+            guard !tableBuffer.isEmpty else { return }
+            let rows = tableBuffer
+            tableBuffer.removeAll()
+            guard rows.count >= 2 else {
+                paragraphBuffer.append(contentsOf: rows)
+                return
+            }
+            let sepCells = parseCells(rows[1])
+            let isSep = !sepCells.isEmpty && sepCells.allSatisfy {
+                let t = $0.trimmingCharacters(in: .whitespaces)
+                return !t.isEmpty && t.allSatisfy({ $0 == "-" || $0 == ":" })
+            }
+            guard isSep else {
+                paragraphBuffer.append(contentsOf: rows)
+                return
+            }
+            html += "<table>\n<thead>\n<tr>\n"
+            for h in parseCells(rows[0]) {
+                html += "<th>\(inlineFormat(h.trimmingCharacters(in: .whitespaces)))</th>\n"
+            }
+            html += "</tr>\n</thead>\n<tbody>\n"
+            for i in 2..<rows.count {
+                html += "<tr>\n"
+                for cell in parseCells(rows[i]) {
+                    html += "<td>\(inlineFormat(cell.trimmingCharacters(in: .whitespaces)))</td>\n"
+                }
+                html += "</tr>\n"
+            }
+            html += "</tbody>\n</table>\n"
         }
 
         func closeLists() {
@@ -51,6 +91,7 @@ enum MarkdownRenderer {
 
             // Fenced code blocks
             if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                flushTable()
                 flushParagraph()
                 closeLists()
                 closeBlockquote()
@@ -74,6 +115,7 @@ enum MarkdownRenderer {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
             if trimmed.isEmpty {
+                flushTable()
                 flushParagraph()
                 closeLists()
                 closeBlockquote()
@@ -81,6 +123,7 @@ enum MarkdownRenderer {
             }
 
             if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+                flushTable()
                 flushParagraph()
                 closeLists()
                 closeBlockquote()
@@ -89,6 +132,7 @@ enum MarkdownRenderer {
             }
 
             if trimmed.hasPrefix("#") {
+                flushTable()
                 flushParagraph()
                 closeLists()
                 closeBlockquote()
@@ -103,6 +147,7 @@ enum MarkdownRenderer {
             }
 
             if trimmed.hasPrefix(">") {
+                flushTable()
                 flushParagraph()
                 closeLists()
                 if !inBlockquote {
@@ -117,6 +162,7 @@ enum MarkdownRenderer {
             }
 
             if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ") {
+                flushTable()
                 flushParagraph()
                 if listStack.last != "u" {
                     closeLists()
@@ -129,6 +175,7 @@ enum MarkdownRenderer {
             }
 
             if let itemText = matchOrderedListItem(trimmed) {
+                flushTable()
                 flushParagraph()
                 if listStack.last != "o" {
                     closeLists()
@@ -140,9 +187,16 @@ enum MarkdownRenderer {
             }
 
             closeLists()
+            if trimmed.hasPrefix("|") {
+                flushParagraph()
+                tableBuffer.append(trimmed)
+                continue
+            }
+            flushTable()
             paragraphBuffer.append(trimmed)
         }
 
+        flushTable()
         flushParagraph()
         closeLists()
         closeBlockquote()
@@ -280,6 +334,11 @@ enum MarkdownRenderer {
     a:hover { text-decoration: underline; }
     img { max-width: 100%; }
     hr { border: none; border-top: 1px solid #d0d7de; margin: 2em 0; }
+    table { border-collapse: collapse; width: 100%; margin: 0.8em 0; }
+    th, td { border: 1px solid #d0d7de; padding: 6px 13px; text-align: left; }
+    th { font-weight: 600; background: #f6f8fa; }
+    html.dark table th { background: #161b22; }
+    html.dark table th, html.dark table td { border-color: #30363d; }
     """
 }
 
@@ -511,6 +570,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         fileMenu.addItem(NSMenuItem.separator())
         fileMenu.addItem(NSMenuItem(title: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+
+        // Edit menu
+        let editMenuItem = NSMenuItem()
+        mainMenu.addItem(editMenuItem)
+        let editMenu = NSMenu(title: "Edit")
+        editMenuItem.submenu = editMenu
+        editMenu.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
 
         // View menu
         let viewMenuItem = NSMenuItem()
